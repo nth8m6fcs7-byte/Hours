@@ -502,3 +502,20 @@ nas médias por hora. Bónus anual e acertos pendentes não são calculados aqui
 
 Verificação: `tests/finance.cjs`, `tests/documents.cjs` e
 `tests/bonus-revenue-rls.sql` (incluído em `tests/finance-db.sh`).
+
+### Saída esquecida de um turno antigo
+
+O turno em curso tem uma ação compacta **Corrigir saída**. Permite indicar a hora
+real de saída no dia do turno (ou madrugada seguinte quando a hora é anterior à
+entrada), sem usar a hora atual nem ficar bloqueado por um contador com mais de
+24 horas. Num turno aberto há mais de 24 horas, o contador mostra saída por
+confirmar e o botão Definir saída abre esta correção; não permite começar novas
+pausas nesse turno antigo.
+
+A gravação calcula novamente entrada/saída, preserva pausas dentro do horário e
+pede confirmação antes de retirar ou encurtar pausas fora desse período. Pausas
+antigas sem intervalos continuam a ser descontadas; se excederem o horário, devem
+ser corrigidas primeiro. A hora de saída futura é rejeitada. O turno é relido e
+a atualização fica limitada ao proprietário e à versão conferida, para não
+sobrescrever alterações noutro dispositivo. Falhas de rede mantêm o valor escrito.
+As gorjetas e os bónus recebidos não são alterados pela correção das horas.

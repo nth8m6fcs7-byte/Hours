@@ -52,7 +52,7 @@ const createClient=(url,key,options)=>{
   },
   insert:async input=>{window.calls.push(['insert',table,input]);if(window.saveError)return {error:{message:window.saveError}};for(const r of input){if(window.records.some(x=>x.work_date===r.work_date))return {error:{message:'Dia repetido'}}}window.records.push(...input.map((r,i)=>({...r,id:'added-'+i})));return {error:null}},
   upsert:async(input,options)=>{window.calls.push(['upsert',table,input,options]);if(window.saveError)return {error:{message:window.saveError}};for(const record of (Array.isArray(input)?input:[input])){const existing=window.records.find(row=>row.work_date===record.work_date);if(existing)Object.assign(existing,record);else window.records.push({...record,id:'saved-'+window.records.length})}return {error:null}},
-  update:input=>({eq:async(...filter)=>{window.calls.push(['edit',table,input,filter]);if(window.saveError)return {error:{message:window.saveError}};Object.assign(window.records.find(record=>record[filter[0]]===filter[1]),input);return {error:null}}}),
+  update:input=>{const filters=[];const q={eq:(...filter)=>{filters.push(filter);return q},select:()=>q,then:(resolve,reject)=>Promise.resolve().then(()=>{window.calls.push(['edit',table,input,filters[0]]);if(window.saveError)return {error:{message:window.saveError}};const found=window.records.filter(record=>filters.every(([k,v])=>record[k]===v));for(const record of found)Object.assign(record,input);return {data:found.map(record=>({id:record.id})),error:null}}).then(resolve,reject)};return q},
   delete:()=>({eq:async(...filter)=>{window.calls.push(['delete',table,filter]);window.records=window.records.filter(record=>record[filter[0]]!==filter[1]);return {error:null}}})
  })};
 };`;

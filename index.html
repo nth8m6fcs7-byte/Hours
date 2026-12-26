@@ -334,6 +334,9 @@ button.metric[aria-pressed="true"],button.metric.primary[aria-pressed="true"]{bo
 
     #bonus-check{padding:15px;border:1px solid #ffffff12;border-radius:16px;margin:14px 0;background:#ffffff04}#bonus-check>div{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:12px}#bonus-check button{padding:4px 8px;min-height:32px;font-size:12px}#bonus-check>strong{display:block;font-size:19px;font-weight:500;margin:5px 0}#bonus-check p{font-size:11px;color:var(--muted);line-height:1.5;margin:4px 0 0}#bonus-check.short>strong{color:#ffb2b2}#bonus-check.matches>strong{color:#9ac7ba}#bonus-fields{border:0;padding:0;margin:0}#bonus-editor{margin:14px 0;padding:14px 0;border-block:1px solid var(--line)}#bonus-editor>summary{font-size:14px}#bonus-form label{display:block;font-size:12px;color:var(--muted);margin:12px 0}#bonus-form input{display:block;box-sizing:border-box;width:100%;height:44px;min-height:44px;max-height:44px;padding:8px;font-size:16px;margin-top:6px}#bonus-save{margin:8px 0}
 
+
+    .needs-exit #pause-toggle{display:none}#exit-correct-open{display:block;margin:4px auto 10px;padding:4px 10px;min-height:36px;font-size:12px;color:var(--muted)}#exit-correct-form{max-width:360px;margin:12px auto 18px;text-align:left}#exit-correct-label{font-size:12px;color:var(--muted)}.exit-correct-row{display:flex;align-items:center;gap:8px;margin-top:8px}#exit-correct-time{width:110px;min-width:0;height:42px;max-height:42px;font-size:16px;padding:7px}#exit-correct-save,#exit-correct-cancel{min-height:42px;padding:6px 10px;font-size:12px}#exit-correct-msg{font-size:12px}
+
 </style>
 </head>
 <body>
@@ -441,6 +444,8 @@ button.metric[aria-pressed="true"],button.metric.primary[aria-pressed="true"]{bo
         <div class="timer-edit-actions"><button id="pause-cancel" type="button" class="ghost" aria-label="Cancelar pausas">✕</button><button id="pause-save" type="submit" class="ghost" aria-label="Guardar pausas">✓</button></div>
         <p id="pause-error" role="status" aria-live="polite"></p>
       </form>
+      <button id="exit-correct-open" type="button" class="ghost" aria-expanded="false" aria-controls="exit-correct-form">Corrigir saída</button>
+      <form id="exit-correct-form" class="hidden" novalidate><label id="exit-correct-label" for="exit-correct-time">Hora de saída</label><div class="exit-correct-row"><input id="exit-correct-time" type="time" step="60" aria-label="Hora real de saída"><button id="exit-correct-save" type="submit" class="ghost">Guardar saída</button><button id="exit-correct-cancel" type="button" class="ghost" aria-label="Cancelar correção da saída">×</button></div><p id="exit-correct-msg" class="finance-note" role="status" aria-live="polite"></p></form>
       <p id="pause-msg" class="timer-feedback" role="status" aria-live="polite"></p>
       <p id="timer-alert" role="status" aria-live="polite"></p>
 
@@ -902,7 +907,7 @@ $('logout').onclick=async()=>{await disablePush();await supabase.auth.signOut();
 let savingHours=false;
 function setHoursBusy(busy){
   savingHours=busy;
-  for(const id of ['save','cancel','correct-entry','entry-summary','pause-toggle','pause-save','pause-summary','day-off','vacation-toggle','vacation-save','vacation-cancel'])$(id).disabled=busy;
+  for(const id of ['exit-correct-open','exit-correct-save','exit-correct-cancel','exit-correct-time','save','cancel','correct-entry','entry-summary','pause-toggle','pause-save','pause-summary','day-off','vacation-toggle','vacation-save','vacation-cancel'])$(id).disabled=busy;
 }
 function closeVacation(){
   $('vacation-panel').classList.add('hidden');$('vacation-toggle').setAttribute('aria-expanded','false');
@@ -981,7 +986,7 @@ function updateShiftForm(){
   $('date').disabled=locked;
   $('start').disabled=locked&&!correctingEntry;
   $('end').disabled=correctingEntry;
-  $('save').textContent=correctingEntry?'✓':locked?'Parar':editingId||$('end').value||$('duration-override').value.trim()?'Guardar horário':'Começar turno';
+  $('save').textContent=correctingEntry?'✓':locked?(isStaleOpenShift(activeShift())?'Definir saída':'Parar'):editingId||$('end').value||$('duration-override').value.trim()?'Guardar horário':'Começar turno';
   $('correct-entry').classList.toggle('hidden',!locked||!correctingEntry);
   $('correct-entry').textContent=correctingEntry?'✕':'Corrigir entrada';
   $('save').setAttribute('aria-label',correctingEntry?'Guardar entrada':$('save').textContent);
@@ -1040,7 +1045,7 @@ $('save').onclick=async()=>{
   if(automaticStop&&previous){
     if(stopNow<shiftStart(previous))return setMsg($('form-msg'),'A entrada está no futuro. Toca na hora para a corrigir.');
     duration_minutes=duration_minutes??Math.floor(workedSeconds(previous,stopNow)/60);
-    if(duration_minutes>1440)return setMsg($('form-msg'),'Este turno ultrapassa 24 horas trabalhadas. Corrige a entrada antes de parar.');
+    if(stopNow-shiftStart(previous)>86400000||duration_minutes>1440){openExitCorrection(previous);return setMsg($('exit-correct-msg'),'Este turno ficou por fechar. Indica a hora real de saída.');}
   }
   if(previous&&end_time&&!correctingEntry){
     const timing={...previous,work_date,start_time};
@@ -1111,6 +1116,7 @@ function restoreEntryDraft(){
 }
 for(const id of ['date','start','end','notes','duration-override'])$(id).addEventListener('input',saveEntryDraft);
 const activeShift=()=>currentUserId?rows.find(isOpenShift):null;
+function isStaleOpenShift(record,now=Date.now()){return !!record&&isOpenShift(record)&&now-shiftStart(record)>86400000}
 function shiftStart(record){return new Date(record.work_date+'T'+record.start_time.slice(0,8)).getTime()}
 function adjustmentSeconds(record){return Number.isInteger(record.work_adjustment_seconds)?record.work_adjustment_seconds:0}
 function storedBreakSeconds(record){return Number.isInteger(record.break_seconds)&&record.break_seconds>0?record.break_seconds:0}
@@ -1121,12 +1127,40 @@ function workedSeconds(record,now=Date.now()){
   return Math.max(0,Math.floor((now-shiftStart(record))/1000)-totalBreakSeconds(record,now)+adjustmentSeconds(record));
 }
 
+let exitEditSnapshot=null;
+function closeExitCorrection(){exitEditSnapshot=null;$('exit-correct-form').classList.add('hidden');$('exit-correct-open').setAttribute('aria-expanded','false');$('exit-correct-time').value='';setMsg($('exit-correct-msg'),'')}
+function openExitCorrection(record){
+ if(!record||savingHours)return;closePauseEditor();closeTimerEditor(false);if(correctingEntry)$('correct-entry').onclick();
+ exitEditSnapshot={id:record.id,owner:currentUserId,updated_at:record.updated_at};$('exit-correct-time').value='';$('exit-correct-label').textContent='Saída do turno de '+new Intl.DateTimeFormat('pt-PT',{day:'numeric',month:'short'}).format(localDate(record.work_date));setMsg($('exit-correct-msg'),'');$('exit-correct-form').classList.remove('hidden');$('exit-correct-open').setAttribute('aria-expanded','true');$('exit-correct-time').focus();
+}
+function correctedShiftExit(record,time,now=Date.now()){
+ if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))throw new Error('Indica a hora real de saída.');
+ const start=shiftStart(record);let end=new Date(record.work_date+'T'+time+':00');if(end.getTime()<start)end.setDate(end.getDate()+1);const finish=end.getTime();
+ if(finish>now)throw new Error('A hora de saída não pode estar no futuro.');if(finish-start>86400000)throw new Error('Confirma a entrada e a saída: o turno ultrapassa 24 horas.');
+ const original=completedPauses(record),legacy=Math.max(0,storedBreakSeconds(record)-original.reduce((n,p)=>n+pauseSeconds(p),0)),source=[...original,...(record.paused_at?[{start:record.paused_at,end:end.toISOString()}]:[])],intervals=[];let changed=false;
+ for(const pause of source){const a=new Date(pause.start).getTime(),b=new Date(pause.end).getTime();if(!Number.isFinite(a)||!Number.isFinite(b))throw new Error('Há uma pausa inválida. Corrige-a primeiro.');const clippedStart=Math.max(start,a),clippedEnd=Math.min(finish,b);if(clippedStart!==a||clippedEnd!==b||clippedEnd<clippedStart)changed=true;if(clippedEnd>clippedStart)intervals.push({start:new Date(clippedStart).toISOString(),end:new Date(clippedEnd).toISOString()});}
+ const breaks=legacy+intervals.reduce((n,p)=>n+pauseSeconds(p),0);if(breaks>(finish-start)/1000)throw new Error('As pausas ultrapassam este horário. Corrige primeiro o total de pausas.');
+ if((finish-start)/1000-breaks+adjustmentSeconds(record)>86400)throw new Error('O total ultrapassa 24 horas. Confirma os ajustes do cronómetro.');
+ return {changes:{end_time:time,duration_minutes:null,break_seconds:breaks,pause_intervals:intervals,paused_at:null},changed};
+}
+$('exit-correct-open').onclick=()=>openExitCorrection(activeShift());$('exit-correct-cancel').onclick=()=>{if(!savingHours)closeExitCorrection()};
+$('exit-correct-form').onkeydown=event=>{if(event.key==='Escape'&&!savingHours){event.preventDefault();closeExitCorrection()}};
+$('exit-correct-form').onsubmit=async event=>{
+ event.preventDefault();if(savingHours||!exitEditSnapshot)return;const snapshot=exitEditSnapshot,owner=currentUserId;if(snapshot.owner!==owner)return closeExitCorrection();setHoursBusy(true);setMsg($('exit-correct-msg'),'');
+ try{
+  const {data:{user},error:authError}=await supabase.auth.getUser();if(authError)throw authError;if(!user||user.id!==owner||currentUserId!==owner)throw new Error('A sessão mudou. Atualiza a página.');
+  const {data,error}=await supabase.from('personal_work_hours').select('*').eq('id',snapshot.id).eq('user_id',owner).range(0,0);if(error)throw error;const record=data?.[0];if(!record||!isOpenShift(record))throw new Error('O turno já foi fechado. Atualiza a página.');if(record.updated_at!==snapshot.updated_at)throw new Error('O turno mudou noutro dispositivo. Atualiza a página e volta a corrigir.');
+  const result=correctedShiftExit(record,$('exit-correct-time').value);if(result.changed&&!confirm('Há pausas fora do horário escolhido. Retirar ou ajustar essas pausas para fechar este turno?'))return;
+  if(currentUserId!==owner)return;let query=supabase.from('personal_work_hours').update({...result.changes,updated_at:new Date().toISOString()}).eq('id',record.id).eq('user_id',owner);if(record.updated_at)query=query.eq('updated_at',record.updated_at);const saved=await query.select('id');if(saved.error)throw saved.error;if(!saved.data?.length)throw new Error('O turno mudou entretanto. Atualiza a página antes de corrigir.');if(currentUserId!==owner)return;
+  closeExitCorrection();clearEntryDraft();resetForm();await load();setMsg($('form-msg'),'Saída corrigida e turno guardado.',true);
+ }catch(error){if(currentUserId===owner)setMsg($('exit-correct-msg'),error.message||'Não foi possível guardar. Tenta novamente.')}finally{setHoursBusy(false)}
+};
 function closeTimerEditor(focus=true){
  $('timer-editor').classList.add('hidden');$('shift-timer').classList.remove('hidden');$('shift-timer').setAttribute('aria-expanded','false');
  if(focus&&activeShift())$('shift-timer').focus();
 }
 $('shift-timer').onclick=()=>{
- const record=activeShift();if(!record||savingHours)return;
+ const record=activeShift();if(!record||savingHours)return;if(isStaleOpenShift(record))return openExitCorrection(record);
  closePauseEditor();if(correctingEntry)$('correct-entry').onclick();
  updateTimer();setMsg($('adjust-msg'),'');
  const seconds=workedSeconds(record);
@@ -1231,7 +1265,7 @@ $('pause-editor').onsubmit=async event=>{
 
 $('pause-toggle').onclick=async()=>{
   if(savingHours)return;
-  const current=activeShift();if(!current)return;
+  const current=activeShift();if(!current)return;if(isStaleOpenShift(current))return openExitCorrection(current);
   setHoursBusy(true);setMsg($('pause-msg'),'');
   try{
     // Refresh this row before toggling so another device's pause is respected.
@@ -1250,22 +1284,23 @@ $('pause-toggle').onclick=async()=>{
 };
 function updateTimer(){
   const record=activeShift();$('active-shift').classList.toggle('hidden',!record);
-  if(!record){closePauseEditor();$('return-summary').classList.add('hidden');$('pause-summary').classList.add('hidden');$('timer-alert').textContent='';$('timer-progress').textContent='Sem turno em curso.';$('pause-total').textContent='';$('resume-active').disabled=true;$('calendar-alert').disabled=true;return}
+  if(!record){closeExitCorrection();closePauseEditor();$('return-summary').classList.add('hidden');$('pause-summary').classList.add('hidden');$('timer-alert').textContent='';$('timer-progress').textContent='Sem turno em curso.';$('pause-total').textContent='';$('resume-active').disabled=true;$('calendar-alert').disabled=true;return}
   $('resume-active').disabled=false;
   $('pause-summary').classList.toggle('hidden',!record.paused_at&&!storedBreakSeconds(record));
   $('pause-summary').textContent=record.paused_at?`Pausa desde ${pauseClock(record.paused_at)} · corrigir`:`Pausas · ${fmtMins(Math.floor(totalBreakSeconds(record)/60))}`;
   const lastPause=completedPauses(record).at(-1);
   $('return-summary').classList.toggle('hidden',!!record.paused_at||!lastPause);
   $('return-summary').textContent=lastPause?`Regresso · ${pauseClock(lastPause.end)} · corrigir`:'';
+  const stale=isStaleOpenShift(record);$('active-shift').classList.toggle('needs-exit',stale);
   const elapsed=workedSeconds(record);
   $('pause-toggle').textContent=record.paused_at?'Retomar':'Fazer pausa';
-  $('timer-title').textContent=record.paused_at?'Em pausa':'Turno em curso';
+  $('timer-title').textContent=stale?'Saída por confirmar':record.paused_at?'Em pausa':'Turno em curso';
   $('pause-total').textContent=`Pausas: ${fmtMins(Math.floor(totalBreakSeconds(record)/60))}`;
-  $('calendar-alert').disabled=!!record.paused_at;
-  const limit=8*60*60,over=elapsed>=limit;
-  $('shift-timer').textContent=`${pad(Math.floor(elapsed/3600))}:${pad(Math.floor(elapsed/60)%60)}:${pad(elapsed%60)}`;
+  $('calendar-alert').disabled=!!record.paused_at||stale;
+  const limit=8*60*60,over=elapsed>=limit&&!stale;
+  $('shift-timer').textContent=stale?'—':`${pad(Math.floor(elapsed/3600))}:${pad(Math.floor(elapsed/60)%60)}:${pad(elapsed%60)}`;
   $('active-shift').classList.toggle('over-limit',over);
-  $('timer-progress').textContent=over?`${fmtMins(Math.floor((elapsed-limit)/60))} além das 8 horas.`:`Faltam ${fmtMins(Math.ceil((limit-elapsed)/60))} para as 8 horas.`;
+  $('timer-progress').textContent=stale?'Indica a saída real para fechar este turno.':over?`${fmtMins(Math.floor((elapsed-limit)/60))} além das 8 horas.`:`Faltam ${fmtMins(Math.ceil((limit-elapsed)/60))} para as 8 horas.`;
   const warning=over?'Já completaste 8 horas de trabalho, sem contar as pausas. Confirma a saída para evitar horas a mais.':'';
   if($('timer-alert').textContent!==warning)$('timer-alert').textContent=warning;
 }
@@ -1358,6 +1393,7 @@ function setFinanceBusy(value){
  for(const id of ['finance-prev','finance-next','finance-month','finance-retry'])$(id).disabled=value;
 }
 function resetFinance(){
+ closeExitCorrection();
  resetBonusPlan();resetFinanceView();
  resetDocumentReview();$('finance-tips-amount').value='';$('finance-tips-msg').textContent='';financePpr=null;$('finance-ppr-amount').value='';$('finance-ppr-origin').value='';$('finance-document-list').replaceChildren();$('finance-tips-week-list').replaceChildren();$('finance-tips-weeks').classList.add('hidden');$('finance-tips-weeks').open=false;$('finance-ppr').textContent='';
  financeVersion++;financeLoaded=false;financeDirty=false;financeBusy=false;financeMonth=iso(new Date()).slice(0,7);
